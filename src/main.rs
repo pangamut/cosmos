@@ -1,47 +1,324 @@
 
 use macroquad::prelude::*;
+use gilrs::{Axis, Gilrs};
+
+// ==========================================
+// DATA STRUCTURES
+// ==========================================
 
 struct Star {
-    x: f32,
-    y: f32,
+    position: Vec3,
     size: f32,
     brightness: f32,
+    color: Color,
+    phase: f32,
 }
 
-#[derive(Clone, Copy)]
+struct Galaxy {
+    position: Vec3,
+    radius: f32,
+    rotation: f32,
+    color: Color,
+}
+
+struct Nebula {
+    position: Vec3,
+    radius: f32,
+    color: Color,
+}
+
+#[derive(Clone, Copy, PartialEq)]
 enum GameScreen {
     Loading,
     SolarSystem,
+    Paused,
 }
+
+// ==========================================
+// MOUSE MANAGEMENT
+// ==========================================
+
+fn release_mouse() {
+    set_cursor_grab(false);
+    show_mouse(true);
+}
+
+fn capture_mouse() {
+    set_cursor_grab(true);
+    show_mouse(false);
+}
+
+// ==========================================
+// MENU BUTTON
+// ==========================================
+
+fn draw_menu_button(
+    text: &str,
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+) -> bool {
+
+    let (mx, my) = mouse_position();
+
+    let hovered =
+        mx >= x &&
+        mx <= x + width &&
+        my >= y &&
+        my <= y + height;
+
+    let color = if hovered {
+        Color::new(0.35, 0.18, 0.7, 1.0)
+    } else {
+        Color::new(0.12, 0.10, 0.22, 1.0)
+    };
+
+    draw_rectangle(
+        x,
+        y,
+        width,
+        height,
+        color,
+    );
+
+    draw_rectangle_lines(
+        x,
+        y,
+        width,
+        height,
+        2.0,
+        Color::new(0.55, 0.35, 0.9, 1.0),
+    );
+
+    let dimensions = measure_text(
+        text,
+        None,
+        24,
+        1.0,
+    );
+
+    draw_text(
+        text,
+        x + (width - dimensions.width) / 2.0,
+        y + height / 2.0 + 8.0,
+        24.0,
+        WHITE,
+    );
+
+    hovered && is_mouse_button_pressed(MouseButton::Left)
+}
+
+// ==========================================
+// STARS
+// ==========================================
 
 fn create_stars() -> Vec<Star> {
     let mut stars = Vec::new();
 
-    for _ in 0..250 {
+    let colors = [
+        WHITE,
+        SKYBLUE,
+        BLUE,
+        YELLOW,
+        GOLD,
+        PINK,
+    ];
+
+    for _ in 0..2500 {
         stars.push(Star {
-            x: rand::gen_range(0.0, screen_width()),
-            y: rand::gen_range(0.0, screen_height()),
-            size: rand::gen_range(0.5, 2.0),
-            brightness: rand::gen_range(0.3, 1.0),
+            position: vec3(
+                rand::gen_range(-150.0, 150.0),
+                rand::gen_range(-100.0, 100.0),
+                rand::gen_range(-150.0, 150.0),
+            ),
+            size: rand::gen_range(0.08, 0.35),
+            brightness: rand::gen_range(0.4, 1.0),
+            color: colors[rand::gen_range(0, colors.len())],
+            phase: rand::gen_range(0.0, 6.28),
         });
     }
 
     stars
 }
 
-fn draw_stars(stars: &[Star]) {
+fn draw_loading_stars(stars: &[Star]) {
     for star in stars {
+        let x = (star.position.x + 150.0)
+            / 300.0 * screen_width();
+
+        let y = (star.position.y + 100.0)
+            / 200.0 * screen_height();
+
         draw_circle(
-            star.x,
-            star.y,
-            star.size,
-            Color::new(0.8, 0.8, 1.0, star.brightness),
+            x,
+            y,
+            star.size * 5.0,
+            star.color,
         );
     }
 }
 
+fn draw_space_stars(stars: &[Star], time: f32) {
+    for star in stars {
+        let twinkle = 0.7
+            + 0.3 * (time * 2.0 + star.phase).sin();
+
+        let brightness = star.brightness * twinkle;
+
+        let color = Color::new(
+            star.color.r * brightness,
+            star.color.g * brightness,
+            star.color.b * brightness,
+            1.0,
+        );
+
+        draw_sphere(
+            star.position,
+            star.size,
+            None,
+            color,
+        );
+    }
+}
+
+// ==========================================
+// GALAXIES
+// ==========================================
+
+fn create_galaxies() -> Vec<Galaxy> {
+    vec![
+        Galaxy {
+            position: vec3(40.0, 15.0, -50.0),
+            radius: 12.0,
+            rotation: 0.3,
+            color: Color::new(0.5, 0.3, 1.0, 0.8),
+        },
+        Galaxy {
+            position: vec3(-55.0, 25.0, -90.0),
+            radius: 16.0,
+            rotation: 1.2,
+            color: Color::new(0.2, 0.6, 1.0, 0.8),
+        },
+        Galaxy {
+            position: vec3(70.0, -10.0, 40.0),
+            radius: 10.0,
+            rotation: 2.0,
+            color: Color::new(1.0, 0.4, 0.7, 0.8),
+        },
+    ]
+}
+
+fn draw_galaxy(galaxy: &Galaxy, time: f32) {
+    let arms = 4;
+    let particles = 250;
+
+    for i in 0..particles {
+        let progress = i as f32 / particles as f32;
+
+        let radius = progress * galaxy.radius;
+
+        let arm = i % arms;
+
+        let angle = progress * 12.0
+            + arm as f32 * std::f32::consts::TAU
+                / arms as f32
+            + galaxy.rotation
+            + time * 0.05;
+
+        let position = galaxy.position + vec3(
+            radius * angle.cos(),
+            0.0,
+            radius * angle.sin(),
+        );
+
+        let brightness = 1.0 - progress * 0.65;
+
+        let color = Color::new(
+            galaxy.color.r * brightness,
+            galaxy.color.g * brightness,
+            galaxy.color.b * brightness,
+            galaxy.color.a,
+        );
+
+        draw_sphere(
+            position,
+            0.12 + brightness * 0.08,
+            None,
+            color,
+        );
+    }
+
+    draw_sphere(
+        galaxy.position,
+        1.0,
+        None,
+        WHITE,
+    );
+}
+
+// ==========================================
+// NEBULAE
+// ==========================================
+
+fn create_nebulae() -> Vec<Nebula> {
+    vec![
+        Nebula {
+            position: vec3(-30.0, 8.0, -35.0),
+            radius: 9.0,
+            color: Color::new(0.7, 0.1, 0.8, 0.12),
+        },
+        Nebula {
+            position: vec3(35.0, -5.0, -20.0),
+            radius: 12.0,
+            color: Color::new(0.1, 0.4, 1.0, 0.12),
+        },
+        Nebula {
+            position: vec3(-60.0, 20.0, 30.0),
+            radius: 14.0,
+            color: Color::new(1.0, 0.2, 0.4, 0.12),
+        },
+        Nebula {
+            position: vec3(60.0, 15.0, -80.0),
+            radius: 16.0,
+            color: Color::new(0.2, 0.8, 0.7, 0.12),
+        },
+    ]
+}
+
+fn draw_nebula(nebula: &Nebula, time: f32) {
+    for i in 0..7 {
+        let progress = i as f32 / 7.0;
+
+        let radius = nebula.radius
+            * (0.4 + progress * 0.6);
+
+        let pulse = 1.0
+            + (time * 0.3 + i as f32).sin() * 0.04;
+
+        let color = Color::new(
+            nebula.color.r,
+            nebula.color.g,
+            nebula.color.b,
+            nebula.color.a * (1.0 - progress * 0.5),
+        );
+
+        draw_sphere(
+            nebula.position,
+            radius * pulse,
+            None,
+            color,
+        );
+    }
+}
+
+// ==========================================
+// ORBITS
+// ==========================================
+
 fn draw_orbit(distance: f32) {
     let segments = 100;
+
     let mut previous = vec3(distance, 0.0, 0.0);
 
     for i in 1..=segments {
@@ -64,11 +341,165 @@ fn draw_orbit(distance: f32) {
     }
 }
 
+// ==========================================
+// PAUSE MENU
+// ==========================================
+
+fn draw_pause_menu(
+    mouse_sensitivity: &mut f32,
+) -> bool {
+
+    let sw = screen_width();
+    let sh = screen_height();
+
+    // DARK OVERLAY
+    draw_rectangle(
+        0.0,
+        0.0,
+        sw,
+        sh,
+        Color::new(0.0, 0.0, 0.02, 0.88),
+    );
+
+    // TITLE
+    let title = "COSMOS";
+
+    let title_size = 60;
+
+    let dimensions = measure_text(
+        title,
+        None,
+        title_size,
+        1.0,
+    );
+
+    draw_text(
+        title,
+        (sw - dimensions.width) / 2.0,
+        sh * 0.19,
+        title_size as f32,
+        WHITE,
+    );
+
+    // SUBTITLE
+    let subtitle = "GAME PAUSED";
+
+    let subtitle_dimensions = measure_text(
+        subtitle,
+        None,
+        22,
+        1.0,
+    );
+
+    draw_text(
+        subtitle,
+        (sw - subtitle_dimensions.width) / 2.0,
+        sh * 0.25,
+        22.0,
+        LIGHTGRAY,
+    );
+
+    let button_width = 300.0;
+    let button_height = 55.0;
+
+    let button_x = (sw - button_width) / 2.0;
+
+    let mut resume = false;
+
+    // RESUME
+    if draw_menu_button(
+        "RESUME",
+        button_x,
+        sh * 0.35,
+        button_width,
+        button_height,
+    ) {
+        resume = true;
+    }
+
+    // MOUSE SENSITIVITY
+    let setting_y = sh * 0.48;
+
+    draw_text(
+        &format!(
+            "MOUSE SENSITIVITY: {:.3}",
+            *mouse_sensitivity
+        ),
+        button_x,
+        setting_y,
+        18.0,
+        WHITE,
+    );
+
+    if draw_menu_button(
+        "-",
+        button_x,
+        setting_y + 15.0,
+        65.0,
+        45.0,
+    ) {
+        *mouse_sensitivity =
+            (*mouse_sensitivity - 0.001).clamp(0.001, 0.02);
+    }
+
+    if draw_menu_button(
+        "+",
+        button_x + button_width - 65.0,
+        setting_y + 15.0,
+        65.0,
+        45.0,
+    ) {
+        *mouse_sensitivity =
+            (*mouse_sensitivity + 0.001).clamp(0.001, 0.02);
+    }
+
+    // QUIT
+    if draw_menu_button(
+        "QUIT GAME",
+        button_x,
+        sh * 0.72,
+        button_width,
+        button_height,
+    ) {
+        std::process::exit(0);
+    }
+
+    // FOOTER
+    let footer = "PRESS ESC TO RESUME";
+
+    let footer_dimensions = measure_text(
+        footer,
+        None,
+        16,
+        1.0,
+    );
+
+    draw_text(
+        footer,
+        (sw - footer_dimensions.width) / 2.0,
+        sh * 0.88,
+        16.0,
+        GRAY,
+    );
+
+    resume
+}
+
+// ==========================================
+// MAIN GAME
+// ==========================================
+
 #[macroquad::main("COSMOS")]
 async fn main() {
-    let stars = create_stars();
 
+    // WORLD
+    let stars = create_stars();
+    let galaxies = create_galaxies();
+    let nebulae = create_nebulae();
+
+    // GAME STATE
     let mut screen = GameScreen::Loading;
+
     let mut loading_time = 0.0_f32;
     let mut universe_time = 0.0_f32;
 
@@ -78,7 +509,24 @@ async fn main() {
     let mut yaw = 0.0_f32;
     let mut pitch = -0.25_f32;
 
-    // PLANETES
+    // MOUSE
+    let mut mouse_captured = true;
+
+    let mut mouse_sensitivity = 0.003;
+
+    let controller_sensitivity = 2.0;
+
+    let mut last_mouse_position = mouse_position();
+
+    capture_mouse();
+
+    // MOVEMENT
+    let mut move_speed = 15.0_f32;
+
+    // GAMEPAD
+    let mut gilrs = Gilrs::new().ok();
+
+    // PLANETS
     let planets = [
         (5.0, 0.35, 1.6, GRAY),
         (7.0, 0.55, 1.2, GOLD),
@@ -90,19 +538,60 @@ async fn main() {
         (28.0, 0.75, 0.2, DARKBLUE),
     ];
 
+    // ======================================
+    // GAME LOOP
+    // ======================================
+
     loop {
         let delta = get_frame_time();
 
-        clear_background(Color::new(0.01, 0.01, 0.04, 1.0));
+        clear_background(
+            Color::new(0.01, 0.01, 0.04, 1.0)
+        );
+
+        // ==================================
+        // ESCAPE MENU TOGGLE
+        // ==================================
+
+        if screen == GameScreen::SolarSystem
+            && is_key_pressed(KeyCode::Escape)
+        {
+            screen = GameScreen::Paused;
+
+            mouse_captured = false;
+
+            release_mouse();
+        }
+        else if screen == GameScreen::Paused
+            && is_key_pressed(KeyCode::Escape)
+        {
+            screen = GameScreen::SolarSystem;
+
+            mouse_captured = true;
+
+            capture_mouse();
+
+            last_mouse_position = mouse_position();
+        }
+
+        // ==================================
+        // SCREENS
+        // ==================================
 
         match screen {
-            // ECRAN DE CHARGEMENT
+
+            // ==================================
+            // LOADING
+            // ==================================
+
             GameScreen::Loading => {
+
                 loading_time += delta;
 
-                let progress = (loading_time / 5.0).clamp(0.0, 1.0);
+                let progress = (loading_time / 5.0)
+                    .clamp(0.0, 1.0);
 
-                draw_stars(&stars);
+                draw_loading_stars(&stars);
 
                 set_camera(&Camera3D {
                     position: vec3(0.0, 3.0, 12.0),
@@ -111,12 +600,10 @@ async fn main() {
                     ..Default::default()
                 });
 
-                let radius = 2.0 * progress;
-
-                if radius > 0.01 {
+                if progress > 0.01 {
                     draw_sphere(
                         vec3(0.0, 0.0, 0.0),
-                        radius,
+                        2.0 * progress,
                         None,
                         Color::new(0.4, 0.12, 0.75, 1.0),
                     );
@@ -125,12 +612,11 @@ async fn main() {
                 set_default_camera();
 
                 let title = "COSMOS";
-                let title_size = 56;
 
                 let dimensions = measure_text(
                     title,
                     None,
-                    title_size,
+                    56,
                     1.0,
                 );
 
@@ -138,12 +624,15 @@ async fn main() {
                     title,
                     (screen_width() - dimensions.width) / 2.0,
                     screen_height() / 2.0 + 20.0,
-                    title_size as f32,
+                    56.0,
                     WHITE,
                 );
 
                 let bar_width = screen_width() * 0.5;
-                let bar_x = (screen_width() - bar_width) / 2.0;
+
+                let bar_x =
+                    (screen_width() - bar_width) / 2.0;
+
                 let bar_y = screen_height() * 0.88;
 
                 draw_rectangle(
@@ -163,7 +652,7 @@ async fn main() {
                 );
 
                 draw_text(
-                    "INITIALISATION DE L'UNIVERS...",
+                    "INITIALIZING THE UNIVERSE...",
                     bar_x,
                     bar_y - 15.0,
                     16.0,
@@ -171,37 +660,84 @@ async fn main() {
                 );
 
                 if loading_time >= 5.0 {
+
                     screen = GameScreen::SolarSystem;
-                    println!("SYSTEME SOLAIRE ACTIVE !");
+
+                    capture_mouse();
+
+                    mouse_captured = true;
+
+                    last_mouse_position = mouse_position();
+
+                    println!("SOLAR SYSTEM ACTIVATED!");
                 }
             }
 
-            // EXPLORATION
+            // ==================================
+            // SOLAR SYSTEM
+            // ==================================
+
             GameScreen::SolarSystem => {
+
                 universe_time += delta;
 
-                // ROTATION DE LA CAMERA
-                let rotation_speed = 1.5 * delta;
+                // MOUSE LOOK
+                let current_mouse_position = mouse_position();
 
-                if is_key_down(KeyCode::Left) {
-                    yaw -= rotation_speed;
+                if mouse_captured {
+
+                    let delta_x =
+                        current_mouse_position.0
+                        - last_mouse_position.0;
+
+                    let delta_y =
+                        current_mouse_position.1
+                        - last_mouse_position.1;
+
+                    yaw += delta_x * mouse_sensitivity;
+
+                    pitch -= delta_y * mouse_sensitivity;
+
+                    pitch = pitch.clamp(-1.4, 1.4);
                 }
 
-                if is_key_down(KeyCode::Right) {
-                    yaw += rotation_speed;
+                last_mouse_position = current_mouse_position;
+
+                // GAMEPAD
+                let mut stick_x = 0.0_f32;
+                let mut stick_y = 0.0_f32;
+
+                if let Some(g) = gilrs.as_mut() {
+
+                    while g.next_event().is_some() {}
+
+                    if let Some((_, pad)) = g.gamepads().next() {
+
+                        stick_x = pad.value(Axis::RightStickX);
+
+                        stick_y = pad.value(Axis::RightStickY);
+                    }
                 }
 
-                if is_key_down(KeyCode::Up) {
-                    pitch += rotation_speed;
+                if stick_x.abs() < 0.15 {
+                    stick_x = 0.0;
                 }
 
-                if is_key_down(KeyCode::Down) {
-                    pitch -= rotation_speed;
+                if stick_y.abs() < 0.15 {
+                    stick_y = 0.0;
                 }
+
+                yaw += stick_x
+                    * controller_sensitivity
+                    * delta;
+
+                pitch -= stick_y
+                    * controller_sensitivity
+                    * delta;
 
                 pitch = pitch.clamp(-1.4, 1.4);
 
-                // DIRECTION DE LA CAMERA
+                // CAMERA DIRECTION
                 let forward = vec3(
                     yaw.sin() * pitch.cos(),
                     pitch.sin(),
@@ -214,44 +750,45 @@ async fn main() {
                     yaw.sin(),
                 );
 
-                // VITESSE
-                let movement_speed = 15.0 * delta;
+                // SPEED
+                let (_, wheel_y) = mouse_wheel();
 
-                // AVANCER : Z OU W
+                move_speed = (
+                    move_speed + wheel_y * 2.0
+                ).clamp(2.0, 80.0);
+
+                let movement_speed = move_speed * delta;
+
+                // MOVEMENT
                 if is_key_down(KeyCode::Z)
                     || is_key_down(KeyCode::W)
                 {
                     camera_position += forward * movement_speed;
                 }
 
-                // RECULER : S
                 if is_key_down(KeyCode::S) {
                     camera_position -= forward * movement_speed;
                 }
 
-                // GAUCHE : Q OU A
                 if is_key_down(KeyCode::Q)
                     || is_key_down(KeyCode::A)
                 {
                     camera_position -= right * movement_speed;
                 }
 
-                // DROITE : D
                 if is_key_down(KeyCode::D) {
                     camera_position += right * movement_speed;
                 }
 
-                // MONTER
                 if is_key_down(KeyCode::Space) {
                     camera_position.y += movement_speed;
                 }
 
-                // DESCENDRE
                 if is_key_down(KeyCode::LeftShift) {
                     camera_position.y -= movement_speed;
                 }
 
-                // CAMERA 3D
+                // CAMERA
                 set_camera(&Camera3D {
                     position: camera_position,
                     target: camera_position + forward,
@@ -259,12 +796,34 @@ async fn main() {
                     ..Default::default()
                 });
 
-                // ORBITES
+                // STARS
+                draw_space_stars(
+                    &stars,
+                    universe_time,
+                );
+
+                // NEBULAE
+                for nebula in &nebulae {
+                    draw_nebula(
+                        nebula,
+                        universe_time,
+                    );
+                }
+
+                // GALAXIES
+                for galaxy in &galaxies {
+                    draw_galaxy(
+                        galaxy,
+                        universe_time,
+                    );
+                }
+
+                // ORBITS
                 for (distance, _, _, _) in planets {
                     draw_orbit(distance);
                 }
 
-                // SOLEIL
+                // SUN
                 draw_sphere(
                     vec3(0.0, 0.0, 0.0),
                     2.0,
@@ -272,8 +831,9 @@ async fn main() {
                     YELLOW,
                 );
 
-                // PLANETES
+                // PLANETS
                 for (distance, size, speed, color) in planets {
+
                     let angle = universe_time * speed;
 
                     let x = distance * angle.cos();
@@ -287,11 +847,12 @@ async fn main() {
                     );
                 }
 
+                // RESET CAMERA
                 set_default_camera();
 
-                // INTERFACE
+                // HUD
                 draw_text(
-                    "COSMOS - EXPLORATION",
+                    "COSMOS - UNIVERSE EXPLORATION",
                     20.0,
                     35.0,
                     25.0,
@@ -299,7 +860,7 @@ async fn main() {
                 );
 
                 draw_text(
-                    "ZQSD / WASD : DEPLACEMENT",
+                    "WASD / ZQSD: MOVEMENT",
                     20.0,
                     65.0,
                     18.0,
@@ -307,7 +868,7 @@ async fn main() {
                 );
 
                 draw_text(
-                    "FLECHES : REGARDER",
+                    "MOUSE: LOOK AROUND",
                     20.0,
                     90.0,
                     18.0,
@@ -315,7 +876,7 @@ async fn main() {
                 );
 
                 draw_text(
-                    "ESPACE / SHIFT : MONTER / DESCENDRE",
+                    "RIGHT STICK: LOOK AROUND",
                     20.0,
                     115.0,
                     18.0,
@@ -323,12 +884,87 @@ async fn main() {
                 );
 
                 draw_text(
-                    "VITESSE : 15",
+                    "SPACE / SHIFT: UP / DOWN",
                     20.0,
                     140.0,
+                    18.0,
+                    LIGHTGRAY,
+                );
+
+                draw_text(
+                    "ESC: PAUSE MENU",
+                    20.0,
+                    165.0,
+                    18.0,
+                    YELLOW,
+                );
+
+                draw_text(
+                    "MOUSE WHEEL: CHANGE SPEED",
+                    20.0,
+                    190.0,
                     16.0,
                     LIGHTGRAY,
                 );
+
+                draw_text(
+                    &format!("SPEED: {:.1}", move_speed),
+                    20.0,
+                    220.0,
+                    16.0,
+                    WHITE,
+                );
+
+                draw_text(
+                    "STARS: 2500",
+                    20.0,
+                    250.0,
+                    16.0,
+                    SKYBLUE,
+                );
+
+                draw_text(
+                    "GALAXIES: 3",
+                    20.0,
+                    275.0,
+                    16.0,
+                    Color::new(0.7, 0.5, 1.0, 1.0),
+                );
+
+                draw_text(
+                    "NEBULAE: 4",
+                    20.0,
+                    300.0,
+                    16.0,
+                    Color::new(0.3, 0.7, 1.0, 1.0),
+                );
+            }
+
+            // ==================================
+            // PAUSE MENU
+            // ==================================
+
+            GameScreen::Paused => {
+
+                // GAME WORLD STAYS FROZEN
+                // MOUSE IS FREE
+
+                set_default_camera();
+
+                let resume = draw_pause_menu(
+                    &mut mouse_sensitivity,
+                );
+
+                if resume {
+
+                    screen = GameScreen::SolarSystem;
+
+                    mouse_captured = true;
+
+                    capture_mouse();
+
+                    last_mouse_position = mouse_position();
+                }
             }
         }
 
