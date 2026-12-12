@@ -1,0 +1,143 @@
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    font-family: 'Poppins', sans-serif;
+    background: linear-gradient(135deg, #050816, #101b3d, #160d30);
+    color: #ffffff;
+    min-height: 100vh;
+    overflow-x: hidden;
+}
+
+
+header {
+    width: 100%;
+    padding: 80px 20px;
+    text-align: center;
+    background: linear-gradient(
+        135deg,
+        rgba(0, 153, 255, 0.15),
+        rgba(153, 51, 255, 0.15)
+    );
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+header h1 {
+    font-family: 'Orbitron', sans-serif;
+    font-size: clamp(2rem, 5vw, 3.5rem);
+    text-transform: uppercase;
+    letter-spacing: 4px;
+    color: #ffffff;
+    text-shadow: 0 0 15px #00aaff, 0 0 35px #7b2cff;
+}
+
+section {
+    display: flex;
+    justify-content: center;
+    padding: 35px 20px;
+}
+
+
+.card {
+    width: 100%;
+    max-width: 800px;
+    padding: 35px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(100, 180, 255, 0.25);
+    border-radius: 20px;
+    backdrop-filter: blur(12px);
+    box-shadow: 0 8px 35px rgba(0, 0, 0, 0.3);
+    transition: transform 0.3s ease, box-shadow 0.3s ease;
+}
+
+.card:hover {
+    transform: translateY(-6px);
+    box-shadow: 0 10px 40px rgba(0, 153, 255, 0.2);
+}
+
+.card p,
+section p {
+    font-size: 1.05rem;
+    line-height: 1.8;
+    color: #cbd5f5;
+    margin-bottom: 20px;
+}
+
+
+a {
+    display: inline-block;
+    color: #00c8ff;
+    text-decoration: none;
+    font-weight: 600;
+    transition: 0.3s ease;
+}
+
+a:hover {
+    color: #b388ff;
+    text-shadow: 0 0 12px #8b5cf6;
+}
+
+
+.card img {
+    display: block;
+    width: 100%;
+    max-width: 650px;
+    margin: 20px auto 0;
+    border-radius: 15px;
+    border: 1px solid rgba(0, 195, 255, 0.4);
+    box-shadow: 0 0 25px rgba(0, 153, 255, 0.2);
+    transition: transform 0.3s ease;
+}
+
+.card img:hover {
+    transform: scale(1.02);
+}
+
+
+section:last-of-type {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    padding-bottom: 70px;
+}
+
+section:last-of-type p {
+    font-family: 'Orbitron', sans-serif;
+    font-size: 1.2rem;
+    color: #ffffff;
+}
+
+section:last-of-type a {
+    padding: 14px 35px;
+    background: linear-gradient(135deg, #007bff, #873bff);
+    color: white;
+    border-radius: 30px;
+    box-shadow: 0 0 20px rgba(0, 123, 255, 0.3);
+}
+
+section:last-of-type a:hover {
+    transform: scale(1.06);
+    box-shadow: 0 0 30px rgba(135, 59, 255, 0.6);
+}
+
+@media (max-width: 600px) {
+    header {
+        padding: 60px 15px;
+    }
+
+    header h1 {
+        letter-spacing: 2px;
+    }
+
+    .card {
+        padding: 22px;
+    }
+
+    section {
+        padding: 20px 15px;
+    }
+}
