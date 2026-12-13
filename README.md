@@ -18,12 +18,12 @@ on windows:
 cd downloads/cosmos-main/cosmos-main
 ```
 
-and compile: 
+On Linux you also need the graphics and gamepad libraries first. For example on Ubuntu/Debian:
 ```bash
-cargo bulid --release
+sudo apt install pkg-config libudev-dev libx11-dev libxi-dev libgl1-mesa-dev
 ```
 
-run the program:
+Then compile and run the program (the first build takes a few minutes):
 ```bash
 cargo run --release
 ```

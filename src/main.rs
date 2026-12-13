@@ -27,6 +27,9 @@ struct Nebula {
     color: Color,
 }
 
+// (orbit distance, size, orbit speed, color)
+type Planet = (f32, f32, f32, Color);
+
 #[derive(Clone, Copy, PartialEq)]
 enum GameScreen {
     Loading,
@@ -110,6 +113,26 @@ fn draw_menu_button(
 }
 
 // ==========================================
+// LOW DETAIL SPHERES
+// ==========================================
+
+// Stars and galaxy particles are only a pixel or two on screen,
+// so the default 16x16 sphere mesh is wasted work.
+fn draw_small_sphere(center: Vec3, radius: f32, color: Color) {
+    draw_sphere_ex(
+        center,
+        radius,
+        None,
+        color,
+        DrawSphereParams {
+            rings: 4,
+            slices: 6,
+            ..Default::default()
+        },
+    );
+}
+
+// ==========================================
 // STARS
 // ==========================================
 
@@ -173,10 +196,9 @@ fn draw_space_stars(stars: &[Star], time: f32) {
             1.0,
         );
 
-        draw_sphere(
+        draw_small_sphere(
             star.position,
             star.size,
-            None,
             color,
         );
     }
@@ -241,10 +263,9 @@ fn draw_galaxy(galaxy: &Galaxy, time: f32) {
             galaxy.color.a,
         );
 
-        draw_sphere(
+        draw_small_sphere(
             position,
             0.12 + brightness * 0.08,
-            None,
             color,
         );
     }
@@ -342,6 +363,92 @@ fn draw_orbit(distance: f32) {
 }
 
 // ==========================================
+// WORLD
+// ==========================================
+
+fn camera_forward(yaw: f32, pitch: f32) -> Vec3 {
+    vec3(
+        yaw.sin() * pitch.cos(),
+        pitch.sin(),
+        -yaw.cos() * pitch.cos(),
+    )
+}
+
+// Draws the whole 3D scene, then resets to the 2D camera.
+// Used both while flying and behind the pause menu.
+fn draw_world(
+    stars: &[Star],
+    galaxies: &[Galaxy],
+    nebulae: &[Nebula],
+    planets: &[Planet],
+    camera_position: Vec3,
+    forward: Vec3,
+    time: f32,
+) {
+    set_camera(&Camera3D {
+        position: camera_position,
+        target: camera_position + forward,
+        up: vec3(0.0, 1.0, 0.0),
+        ..Default::default()
+    });
+
+    // OPAQUE OBJECTS FIRST
+
+    // STARS
+    draw_space_stars(stars, time);
+
+    // GALAXIES
+    for galaxy in galaxies {
+        draw_galaxy(galaxy, time);
+    }
+
+    // ORBITS
+    for &(distance, _, _, _) in planets {
+        draw_orbit(distance);
+    }
+
+    // SUN
+    draw_sphere(
+        vec3(0.0, 0.0, 0.0),
+        2.0,
+        None,
+        YELLOW,
+    );
+
+    // PLANETS
+    for &(distance, size, speed, color) in planets {
+        let angle = time * speed;
+
+        draw_sphere(
+            vec3(
+                distance * angle.cos(),
+                0.0,
+                distance * angle.sin(),
+            ),
+            size,
+            None,
+            color,
+        );
+    }
+
+    // TRANSPARENT NEBULAE LAST, FARTHEST FIRST,
+    // so they don't hide what lies behind them
+    let mut sorted_nebulae: Vec<&Nebula> = nebulae.iter().collect();
+
+    sorted_nebulae.sort_by(|a, b| {
+        let da = a.position.distance_squared(camera_position);
+        let db = b.position.distance_squared(camera_position);
+        db.total_cmp(&da)
+    });
+
+    for nebula in sorted_nebulae {
+        draw_nebula(nebula, time);
+    }
+
+    set_default_camera();
+}
+
+// ==========================================
 // PAUSE MENU
 // ==========================================
 
@@ -358,7 +465,7 @@ fn draw_pause_menu(
         0.0,
         sw,
         sh,
-        Color::new(0.0, 0.0, 0.02, 0.88),
+        Color::new(0.0, 0.0, 0.02, 0.75),
     );
 
     // TITLE
@@ -527,7 +634,7 @@ async fn main() {
     let mut gilrs = Gilrs::new().ok();
 
     // PLANETS
-    let planets = [
+    let planets: [Planet; 8] = [
         (5.0, 0.35, 1.6, GRAY),
         (7.0, 0.55, 1.2, GOLD),
         (9.0, 0.65, 1.0, BLUE),
@@ -548,6 +655,12 @@ async fn main() {
         clear_background(
             Color::new(0.01, 0.01, 0.04, 1.0)
         );
+
+        // Process gamepad events every frame, on every screen,
+        // so they don't pile up while loading or paused
+        if let Some(g) = gilrs.as_mut() {
+            while g.next_event().is_some() {}
+        }
 
         // ==================================
         // ESCAPE MENU TOGGLE
@@ -707,9 +820,7 @@ async fn main() {
                 let mut stick_x = 0.0_f32;
                 let mut stick_y = 0.0_f32;
 
-                if let Some(g) = gilrs.as_mut() {
-
-                    while g.next_event().is_some() {}
+                if let Some(g) = gilrs.as_ref() {
 
                     if let Some((_, pad)) = g.gamepads().next() {
 
@@ -731,18 +842,15 @@ async fn main() {
                     * controller_sensitivity
                     * delta;
 
-                pitch -= stick_y
+                // gilrs reports stick up as positive Y
+                pitch += stick_y
                     * controller_sensitivity
                     * delta;
 
                 pitch = pitch.clamp(-1.4, 1.4);
 
                 // CAMERA DIRECTION
-                let forward = vec3(
-                    yaw.sin() * pitch.cos(),
-                    pitch.sin(),
-                    -yaw.cos() * pitch.cos(),
-                );
+                let forward = camera_forward(yaw, pitch);
 
                 let right = vec3(
                     yaw.cos(),
@@ -760,95 +868,50 @@ async fn main() {
                 let movement_speed = move_speed * delta;
 
                 // MOVEMENT
+                let mut direction = Vec3::ZERO;
+
                 if is_key_down(KeyCode::Z)
                     || is_key_down(KeyCode::W)
                 {
-                    camera_position += forward * movement_speed;
+                    direction += forward;
                 }
 
                 if is_key_down(KeyCode::S) {
-                    camera_position -= forward * movement_speed;
+                    direction -= forward;
                 }
 
                 if is_key_down(KeyCode::Q)
                     || is_key_down(KeyCode::A)
                 {
-                    camera_position -= right * movement_speed;
+                    direction -= right;
                 }
 
                 if is_key_down(KeyCode::D) {
-                    camera_position += right * movement_speed;
+                    direction += right;
                 }
 
                 if is_key_down(KeyCode::Space) {
-                    camera_position.y += movement_speed;
+                    direction.y += 1.0;
                 }
 
                 if is_key_down(KeyCode::LeftShift) {
-                    camera_position.y -= movement_speed;
+                    direction.y -= 1.0;
                 }
 
-                // CAMERA
-                set_camera(&Camera3D {
-                    position: camera_position,
-                    target: camera_position + forward,
-                    up: vec3(0.0, 1.0, 0.0),
-                    ..Default::default()
-                });
+                // Same speed in every direction, diagonals included
+                camera_position +=
+                    direction.normalize_or_zero() * movement_speed;
 
-                // STARS
-                draw_space_stars(
+                // WORLD
+                draw_world(
                     &stars,
+                    &galaxies,
+                    &nebulae,
+                    &planets,
+                    camera_position,
+                    forward,
                     universe_time,
                 );
-
-                // NEBULAE
-                for nebula in &nebulae {
-                    draw_nebula(
-                        nebula,
-                        universe_time,
-                    );
-                }
-
-                // GALAXIES
-                for galaxy in &galaxies {
-                    draw_galaxy(
-                        galaxy,
-                        universe_time,
-                    );
-                }
-
-                // ORBITS
-                for (distance, _, _, _) in planets {
-                    draw_orbit(distance);
-                }
-
-                // SUN
-                draw_sphere(
-                    vec3(0.0, 0.0, 0.0),
-                    2.0,
-                    None,
-                    YELLOW,
-                );
-
-                // PLANETS
-                for (distance, size, speed, color) in planets {
-
-                    let angle = universe_time * speed;
-
-                    let x = distance * angle.cos();
-                    let z = distance * angle.sin();
-
-                    draw_sphere(
-                        vec3(x, 0.0, z),
-                        size,
-                        None,
-                        color,
-                    );
-                }
-
-                // RESET CAMERA
-                set_default_camera();
 
                 // HUD
                 draw_text(
@@ -916,7 +979,7 @@ async fn main() {
                 );
 
                 draw_text(
-                    "STARS: 2500",
+                    &format!("STARS: {}", stars.len()),
                     20.0,
                     250.0,
                     16.0,
@@ -924,7 +987,7 @@ async fn main() {
                 );
 
                 draw_text(
-                    "GALAXIES: 3",
+                    &format!("GALAXIES: {}", galaxies.len()),
                     20.0,
                     275.0,
                     16.0,
@@ -932,7 +995,7 @@ async fn main() {
                 );
 
                 draw_text(
-                    "NEBULAE: 4",
+                    &format!("NEBULAE: {}", nebulae.len()),
                     20.0,
                     300.0,
                     16.0,
@@ -946,10 +1009,19 @@ async fn main() {
 
             GameScreen::Paused => {
 
-                // GAME WORLD STAYS FROZEN
+                // GAME WORLD STAYS FROZEN BEHIND THE MENU
+                // (universe_time doesn't advance)
                 // MOUSE IS FREE
 
-                set_default_camera();
+                draw_world(
+                    &stars,
+                    &galaxies,
+                    &nebulae,
+                    &planets,
+                    camera_position,
+                    camera_forward(yaw, pitch),
+                    universe_time,
+                );
 
                 let resume = draw_pause_menu(
                     &mut mouse_sensitivity,
